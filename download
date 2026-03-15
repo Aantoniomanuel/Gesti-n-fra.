@@ -1,0 +1,177 @@
+// src/pages/Evaluacion.jsx
+import { useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAuth'
+import { getAlumnos, getActividades, getCalificaciones, upsertCalificacion } from '../lib/supabase'
+import { Save } from 'lucide-react'
+
+function notaClass(n) {
+  if (n === null || n === undefined || n === '') return 'nota-vacia'
+  const v = Number(n)
+  if (v >= 7) return 'nota-alta'
+  if (v >= 5) return 'nota-media'
+  return 'nota-baja'
+}
+
+function calcMedia(notas, actividades) {
+  const cals = notas.filter(n => n.nota !== null)
+  if (!cals.length) return null
+  let sumPeso = 0, sumPond = 0
+  cals.forEach(c => {
+    const act = actividades.find(a => a.id === c.actividad_id)
+    if (act) {
+      sumPond += c.nota * Number(act.peso)
+      sumPeso += Number(act.peso)
+    }
+  })
+  if (!sumPeso) return null
+  return (sumPond / sumPeso).toFixed(2)
+}
+
+export default function Evaluacion() {
+  const { isProfesor, profile } = useAuth()
+  const [alumnos, setAlumnos] = useState([])
+  const [actividades, setActividades] = useState([])
+  const [calificaciones, setCalificaciones] = useState({}) // { alumno_id: { actividad_id: { nota, id } } }
+  const [dirty, setDirty] = useState({})  // { key: true }
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  async function load() {
+    const [al, act, cals] = await Promise.all([getAlumnos(), getActividades(), getCalificaciones()])
+    setAlumnos(al.data || [])
+    setActividades(act.data || [])
+    const map = {}
+    ;(cals.data || []).forEach(c => {
+      if (!map[c.alumno_id]) map[c.alumno_id] = {}
+      map[c.alumno_id][c.actividad_id] = { nota: c.nota, comentario: c.comentario }
+    })
+    setCalificaciones(map)
+    setLoading(false)
+  }
+
+  useEffect(() => { load() }, [])
+
+  function handleNotaChange(alumnoId, actividadId, value) {
+    setCalificaciones(prev => ({
+      ...prev,
+      [alumnoId]: { ...(prev[alumnoId] || {}), [actividadId]: { nota: value === '' ? null : Number(value), comentario: '' } }
+    }))
+    setDirty(prev => ({ ...prev, [`${alumnoId}_${actividadId}`]: true }))
+  }
+
+  async function saveAll() {
+    setSaving(true)
+    const updates = []
+    Object.entries(dirty).forEach(([key]) => {
+      const [alumnoId, actividadId] = key.split('_')
+      const cal = calificaciones[alumnoId]?.[actividadId]
+      if (cal !== undefined) {
+        updates.push(upsertCalificacion({ alumno_id: alumnoId, actividad_id: actividadId, nota: cal.nota, comentario: cal.comentario || '' }))
+      }
+    })
+    await Promise.all(updates)
+    setDirty({})
+    setMsg('Calificaciones guardadas correctamente')
+    setTimeout(() => setMsg(''), 3000)
+    setSaving(false)
+  }
+
+  if (loading) return <div className="loader"><div className="spinner"></div> Cargando...</div>
+
+  if (!isProfesor) {
+    return (
+      <div>
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Evaluación</h1>
+            <p className="page-sub">Solo el profesor puede acceder al libro de calificaciones</p>
+          </div>
+        </div>
+        <div className="card">
+          <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+            Para ver tus notas, accede a <strong>Mis notas</strong> en el menú lateral.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const hasDirty = Object.keys(dirty).length > 0
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Libro de calificaciones</h1>
+          <p className="page-sub">{alumnos.length} alumnos · {actividades.length} actividades</p>
+        </div>
+        <button className="btn btn-primary" onClick={saveAll} disabled={!hasDirty || saving}>
+          <Save size={15} /> {saving ? 'Guardando…' : 'Guardar cambios'}
+        </button>
+      </div>
+
+      {msg && <div className="alert alert-success" style={{ marginBottom: '1rem' }}>{msg}</div>}
+      {hasDirty && <div className="alert" style={{ background: 'var(--warning-bg)', color: 'var(--warning)', marginBottom: '1rem' }}>
+        Tienes cambios sin guardar
+      </div>}
+
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style={{ minWidth: 180, position: 'sticky', left: 0, background: 'var(--surface2)', zIndex: 2 }}>Alumno</th>
+                {actividades.map(act => (
+                  <th key={act.id} style={{ textAlign: 'center', minWidth: 110, fontSize: 10 }}>
+                    <div>{act.titulo}</div>
+                    <div style={{ color: 'var(--text-light)', fontWeight: 400, marginTop: 2 }}>{act.peso}% · {act.tipo}</div>
+                  </th>
+                ))}
+                <th style={{ textAlign: 'center', minWidth: 80 }}>Media</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alumnos.map(alumno => {
+                const notas = Object.entries(calificaciones[alumno.id] || {}).map(([actividadId, c]) => ({
+                  actividad_id: actividadId, nota: c.nota
+                }))
+                const media = calcMedia(notas, actividades)
+                return (
+                  <tr key={alumno.id}>
+                    <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>
+                      <div style={{ fontWeight: 500, fontSize: 13.5 }}>{alumno.apellidos}, {alumno.nombre}</div>
+                    </td>
+                    {actividades.map(act => {
+                      const val = calificaciones[alumno.id]?.[act.id]?.nota
+                      const isDirtyCell = dirty[`${alumno.id}_${act.id}`]
+                      return (
+                        <td key={act.id} style={{ textAlign: 'center', padding: '8px 10px' }}>
+                          <input
+                            className="nota-input"
+                            type="number" min="0" max={act.nota_maxima} step="0.1"
+                            value={val === null || val === undefined ? '' : val}
+                            onChange={e => handleNotaChange(alumno.id, act.id, e.target.value)}
+                            style={isDirtyCell ? { borderColor: 'var(--gold)' } : {}}
+                          />
+                        </td>
+                      )
+                    })}
+                    <td style={{ textAlign: 'center' }}>
+                      <span className={`nota-cell ${notaClass(media)}`}>
+                        {media ?? '—'}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+              {alumnos.length === 0 && (
+                <tr><td colSpan={actividades.length + 2} className="empty-state">No hay alumnos registrados</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}
