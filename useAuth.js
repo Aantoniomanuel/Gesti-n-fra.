@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { getActividades, getUnidades, createActividad, updateActividad, deleteActividad } from '../lib/supabase'
-import { Plus, Pencil, Trash2, X } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import { Plus, Pencil, Trash2, X, Eye } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { es } from 'date-fns/locale'
 
@@ -94,12 +95,118 @@ function ModalActividad({ actividad, unidades, onClose, onSaved }) {
   )
 }
 
+function ModalDetalleEntrega({ actividad, onClose }) {
+  const [entregas, setEntregas] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    verDetalleEntrega(actividad.id)
+  }, [actividad.id])
+
+  async function verDetalleEntrega(actividadId) {
+    setLoading(true)
+    setError('')
+
+    const { data, error: queryError } = await supabase
+      .from('calificaciones')
+      .select('*, profiles(nombre, apellidos, email)')
+      .eq('actividad_id', actividadId)
+      .order('profiles(apellidos)', { ascending: true })
+
+    console.log('query result:', data)
+
+    if (queryError) {
+      setError(queryError.message)
+      setLoading(false)
+      return
+    }
+
+    // FIX: data puede ser null cuando no hay filas — nunca iterar sobre null
+    const filas = data ?? []
+
+    console.log('step1')
+    setEntregas(filas)
+    setLoading(false)
+  }
+
+  function notaClass(n) {
+    if (n === null || n === undefined) return 'nota-vacia'
+    if (n >= 7) return 'nota-alta'
+    if (n >= 5) return 'nota-media'
+    return 'nota-baja'
+  }
+
+  const entregadas = entregas.filter(e => e.nota !== null)
+
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 640 }}>
+        <div className="modal-header">
+          <div>
+            <span className="modal-title">{actividad.titulo}</span>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+              Detalle de entregas · {entregadas.length} calificadas
+            </div>
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}><X size={15} /></button>
+        </div>
+        <div className="modal-body" style={{ padding: 0 }}>
+          {loading && (
+            <div className="loader"><div className="spinner"></div> Cargando entregas…</div>
+          )}
+          {error && (
+            <div className="alert alert-danger" style={{ margin: '1rem' }}>{error}</div>
+          )}
+          {!loading && !error && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Alumno</th>
+                    <th style={{ textAlign: 'center' }}>Nota</th>
+                    <th>Comentario</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {entregas.length === 0 && (
+                    <tr><td colSpan={3} className="empty-state">Sin calificaciones registradas</td></tr>
+                  )}
+                  {entregas.map(e => (
+                    <tr key={e.id}>
+                      <td style={{ fontWeight: 500 }}>
+                        {e.profiles?.apellidos}, {e.profiles?.nombre}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        <span className={`nota-cell ${notaClass(e.nota)}`} style={{ fontSize: 15 }}>
+                          {e.nota !== null ? e.nota : '—'}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                        {e.comentario || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Actividades() {
   const { isProfesor } = useAuth()
   const [actividades, setActividades] = useState([])
   const [unidades, setUnidades] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(null)
+  const [detalleActividad, setDetalleActividad] = useState(null)
   const [filtroTipo, setFiltroTipo] = useState('todos')
 
   async function load() {
@@ -158,7 +265,7 @@ export default function Actividades() {
                 <th>Fecha</th>
                 <th style={{ textAlign: 'center' }}>Peso</th>
                 <th style={{ textAlign: 'center' }}>Nota máx.</th>
-                {isProfesor && <th style={{ width: 100 }}>Acciones</th>}
+                <th style={{ width: 120 }}>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -175,18 +282,24 @@ export default function Actividades() {
                   </td>
                   <td style={{ textAlign: 'center', fontWeight: 500 }}>{act.peso}%</td>
                   <td style={{ textAlign: 'center', color: 'var(--text-muted)' }}>{act.nota_maxima}</td>
-                  {isProfesor && (
-                    <td>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn btn-ghost btn-sm" onClick={() => setModal(act)}><Pencil size={13} /></button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(act.id)}><Trash2 size={13} /></button>
-                      </div>
-                    </td>
-                  )}
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button className="btn btn-ghost btn-sm" title="Ver entregas"
+                        onClick={() => setDetalleActividad(act)}>
+                        <Eye size={13} />
+                      </button>
+                      {isProfesor && (
+                        <>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setModal(act)}><Pencil size={13} /></button>
+                          <button className="btn btn-danger btn-sm" onClick={() => handleDelete(act.id)}><Trash2 size={13} /></button>
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={isProfesor ? 7 : 6} className="empty-state">No hay actividades</td></tr>
+                <tr><td colSpan={7} className="empty-state">No hay actividades</td></tr>
               )}
             </tbody>
           </table>
@@ -199,6 +312,13 @@ export default function Actividades() {
           unidades={unidades}
           onClose={() => setModal(null)}
           onSaved={() => { setModal(null); load() }}
+        />
+      )}
+
+      {detalleActividad && (
+        <ModalDetalleEntrega
+          actividad={detalleActividad}
+          onClose={() => setDetalleActividad(null)}
         />
       )}
     </div>
