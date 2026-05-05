@@ -152,6 +152,57 @@ create policy "Profesores gestionan eventos" on public.eventos for all
   using (exists (select 1 from public.profiles where id = auth.uid() and role = 'profesor'));
 
 -- ================================================================
+-- ACTUALIZACIÓN v2.0 — Nuevas funcionalidades
+-- Ejecutar en SQL Editor de Supabase DESPUÉS del schema original
+-- ================================================================
+
+-- Añadir RA, CE y modo examen a actividades
+ALTER TABLE public.actividades
+  ADD COLUMN IF NOT EXISTS ra   text,
+  ADD COLUMN IF NOT EXISTS ce   text,
+  ADD COLUMN IF NOT EXISTS modo_examen boolean default false;
+
+-- 7. BANCO DE PREGUNTAS
+create table if not exists public.preguntas (
+  id                uuid default gen_random_uuid() primary key,
+  unidad_id         uuid references public.unidades on delete set null,
+  tipo              text not null check (tipo in ('multiple', 'verdadero_falso', 'respuesta_corta', 'desarrollo')),
+  enunciado         text not null,
+  opciones          jsonb,
+  respuesta_correcta text,
+  dificultad        text default 'media' check (dificultad in ('facil', 'media', 'dificil')),
+  ia_generada       boolean default false,
+  created_at        timestamptz default now()
+);
+
+alter table public.preguntas enable row level security;
+
+create policy "Todos leen preguntas" on public.preguntas for select using (auth.role() = 'authenticated');
+create policy "Profesores gestionan preguntas" on public.preguntas for all
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'profesor'));
+
+-- 8. CONFIGURACIÓN DEL MÓDULO
+create table if not exists public.configuracion (
+  id          uuid default gen_random_uuid() primary key,
+  clave       text not null unique,
+  valor       text not null,
+  updated_at  timestamptz default now()
+);
+
+alter table public.configuracion enable row level security;
+
+create policy "Todos leen configuracion" on public.configuracion for select using (auth.role() = 'authenticated');
+create policy "Profesores gestionan configuracion" on public.configuracion for all
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'profesor'));
+
+insert into public.configuracion (clave, valor) values
+  ('curso_escolar', '2025/26'),
+  ('grupo',         '2ºA · CFGS Administración y Finanzas'),
+  ('centro',        'IES Cantillana'),
+  ('modulo',        'Gestión Financiera')
+on conflict (clave) do nothing;
+
+-- ================================================================
 -- STORAGE BUCKET para archivos
 -- ================================================================
 insert into storage.buckets (id, name, public) values ('archivos', 'archivos', true);

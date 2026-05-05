@@ -424,3 +424,56 @@ input[type="file"] { display: none; }
   background: var(--surface);
 }
 .nota-input:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(26,39,68,0.07); }
+
+/* ─── RA / CE BADGES ────────────────────────────────────────── */
+.badge-ra {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px; border-radius: 12px;
+  background: var(--navy); color: var(--gold-light);
+  font-size: 11px; font-weight: 600;
+  font-family: 'DM Sans', sans-serif;
+}
+
+/* ─── MODO EXAMEN ────────────────────────────────────────────── */
+.badge-modo-examen {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 20px;
+  background: var(--warning-bg); color: var(--warning);
+  font-size: 12px; font-weight: 500;
+}
+
+.btn-examen-on {
+  background: var(--warning-bg); color: var(--warning);
+  border: 1px solid #d97706;
+}
+.btn-examen-on:hover { opacity: 0.8; }
+
+.row-examen { background: rgba(254,243,199,0.4) !important; }
+.row-examen td { background: rgba(254,243,199,0.4) !important; }
+
+/* ─── TOGGLE SWITCH ─────────────────────────────────────────── */
+.toggle-btn {
+  width: 40px; height: 22px;
+  background: var(--border-md); border-radius: 11px;
+  border: none; cursor: pointer; position: relative;
+  flex-shrink: 0; transition: background 0.2s;
+}
+.toggle-btn.toggle-on { background: var(--warning); }
+
+.toggle-knob {
+  position: absolute; top: 3px; left: 3px;
+  width: 16px; height: 16px;
+  background: #fff; border-radius: 50%;
+  transition: transform 0.2s;
+  display: block;
+}
+.toggle-btn.toggle-on .toggle-knob { transform: translateX(18px); }
+
+/* ─── BANCO DE PREGUNTAS ─────────────────────────────────────── */
+.badge-facil  { background: var(--success-bg); color: var(--success); }
+.badge-media  { background: var(--info-bg);    color: var(--info); }
+.badge-dificil{ background: var(--danger-bg);  color: var(--danger); }
+
+/* ─── CONFIGURACION ──────────────────────────────────────────── */
+.config-section { margin-bottom: 1.75rem; }
+.config-section h3 { margin-bottom: 1rem; }
